@@ -1,5 +1,6 @@
 package com.example.DispatchLoadBalancer.controller;
 
+import com.example.DispatchLoadBalancer.dto.DispatchPlanResponseDTO;
 import com.example.DispatchLoadBalancer.service.DispatchService;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,9 +16,9 @@ public class DispatchController {
         this.dispatchService = dispatchService;
     }
 
-        @GetMapping("/plan")
-        public Map<String,Object> getPlan(){
+    @GetMapping("/plan")
+    public DispatchPlanResponseDTO getPlan(){
 
-            return dispatchService.generateDispatchPlan();
-        }
+        return dispatchService.generateDispatchPlan();
     }
+}

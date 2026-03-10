@@ -1,7 +1,12 @@
 package com.example.DispatchLoadBalancer.service;
 
+import com.example.DispatchLoadBalancer.dto.DispatchPlanResponseDTO;
+import com.example.DispatchLoadBalancer.dto.OrderDTO;
+import com.example.DispatchLoadBalancer.dto.VehicleDispatchDTO;
 import com.example.DispatchLoadBalancer.entity.*;
 import com.example.DispatchLoadBalancer.repository.DispatchRepository;
+import com.example.DispatchLoadBalancer.repository.OrderRepository;
+import com.example.DispatchLoadBalancer.repository.VehicleRepository;
 import com.example.DispatchLoadBalancer.util.HaversineUtil;
 import org.springframework.stereotype.Service;
 
@@ -12,22 +17,32 @@ public class DispatchService {
 
     private final OrderService orderService;
     private final VehicleService vehicleService;
+    private final VehicleRepository vehicleRepository;
+    private final OrderRepository orderRepository;
+    private final DispatchRepository dispatchAssignmentRepository;
 
-    public DispatchService(OrderService orderService,
-                           VehicleService vehicleService) {
+    public DispatchService(OrderService orderService,VehicleService vehicleService,VehicleRepository vehicleRepository,
+                           OrderRepository orderRepository,DispatchRepository dispatchAssignmentRepository) {
 
         this.orderService = orderService;
         this.vehicleService = vehicleService;
+        this.vehicleRepository = vehicleRepository;
+        this.orderRepository = orderRepository;
+        this.dispatchAssignmentRepository = dispatchAssignmentRepository;
     }
 
-    public Map<String,Object> generateDispatchPlan() {
+    public DispatchPlanResponseDTO generateDispatchPlan() {
 
         List<Order> orders = orderService.getAllOrders();
         List<Vehicle> vehicles = vehicleService.getAllVehicles();
 
-        Map<String,Object> response = new HashMap<>();
-
         orders.sort(Comparator.comparingInt(o -> priorityValue(o.getPriority())));
+
+        Map<String, List<OrderDTO>> vehicleAssignments = new HashMap<>();
+
+        for (Vehicle vehicle : vehicles) {
+            vehicleAssignments.put(vehicle.getVehicleId(), new ArrayList<>());
+        }
 
         for (Order order : orders) {
 
@@ -62,15 +77,55 @@ public class DispatchService {
                         bestVehicle.getTotalDistance() + minDistance
                 );
 
+                vehicleRepository.save(bestVehicle);
+
                 order.setAssigned(true);
+                orderRepository.save(order);
+
+                DispatchAssignment assignment = new DispatchAssignment();
+                assignment.setVehicle(bestVehicle);
+                assignment.setOrder(order);
+                assignment.setDistance(minDistance);
+
+                dispatchAssignmentRepository.save(assignment);
+
+                OrderDTO dto = new OrderDTO();
+                dto.setOrderId(order.getOrderId());
+                dto.setAddress(order.getAddress());
+                dto.setLatitude(order.getLatitude());
+                dto.setLongitude(order.getLongitude());
+                dto.setPackageWeight(order.getPackageWeight());
+                dto.setPriority(order.getPriority());
+
+                vehicleAssignments.get(bestVehicle.getVehicleId()).add(dto);
             }
         }
 
-        response.put("vehicles", vehicles);
-        response.put("orders", orders);
+        List<VehicleDispatchDTO> dispatchPlan = new ArrayList<>();
+
+        for (Vehicle vehicle : vehicles) {
+
+            List<OrderDTO> assignedOrders = vehicleAssignments.get(vehicle.getVehicleId());
+
+            if (!assignedOrders.isEmpty()) {
+
+                VehicleDispatchDTO dto = new VehicleDispatchDTO();
+
+                dto.setVehicleId(vehicle.getVehicleId());
+                dto.setTotalLoad(vehicle.getCurrentLoad());
+                dto.setTotalDistance(vehicle.getTotalDistance());
+                dto.setAssignedOrders(assignedOrders);
+
+                dispatchPlan.add(dto);
+            }
+        }
+
+        DispatchPlanResponseDTO response = new DispatchPlanResponseDTO();
+        response.setDispatchPlan(dispatchPlan);
 
         return response;
     }
+
     private int priorityValue(String priority) {
 
         return switch (priority) {
